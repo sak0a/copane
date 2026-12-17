@@ -16,8 +16,8 @@ import { shortCommand } from './render';
 import { TerminalTail } from './tail';
 
 export interface Execution {
-  readonly commandLine: string;
-  readonly startedAt: number;
+  commandLine: string;
+  startedAt: number;
   endedAt: number | undefined;
   exitCode: number | undefined;
   /** The mirror region of the output (shell integration only). */
@@ -92,6 +92,10 @@ export class Tracked {
   readonly unclaimedRegions: Region[] = [];
   readonly awaitingRegion: Execution[] = [];
   pendingRun: { resolve(execution: Execution): void } | undefined;
+  /** The execution `pendingRun` was resolved with. */
+  requested: Execution | undefined;
+  /** `requested` was interrupted at once and may only start now (see INTERRUPT_MS); `resolve(true)`: it did. */
+  restart: { resolve(started: boolean): void } | undefined;
   readonly identified: Promise<void>;
   markIdentified!: () => void;
   /** Terminal size, when known (proposed API terminalDimensions). */
@@ -176,6 +180,13 @@ const SHELL_INTEGRATION_WAIT_MS = 12_000;
 const FIRST_PROMPT_WAIT_MS = 2_000;
 /** How long a region of output may come before its execution and still be paired with it by order. */
 const REGION_PAIRING_MS = 2_000;
+/**
+ * VS Code presses Ctrl+C before it runs a command when it finds something typed at the prompt (a prompt
+ * that wraps can look like that). Shells report this as a command of its own that ends at once (within
+ * INTERRUPT_MS) with 130 or no exit code; the real one starts right after it (within RESTART_WAIT_MS).
+ */
+const INTERRUPT_MS = 500;
+const RESTART_WAIT_MS = 1_000;
 /** How long after the shell's end marker VS Code may take to report the end of a command. */
 const MISSED_END_MS = 3_000;
 
@@ -540,8 +551,9 @@ export class TerminalManager implements TerminalService, vscode.Disposable {
   linesSince(t: Tracked, mark: Mark | undefined): LinesResult {
     const result = t.mirror.linesSince(mark);
     if (this.feed === 'stream' && !t.current && t.shellIntegration && result.lines.length > 0) {
-      const { beforeCursor } = t.mirror.cursorLine();
-      if (result.lines[result.lines.length - 1]!.trimEnd() === beforeCursor.trimEnd()) result.lines.pop();
+      // The whole line: a prompt can have a part at the right edge, after the cursor.
+      const { beforeCursor, afterCursor } = t.mirror.cursorLine();
+      if (result.lines[result.lines.length - 1]!.trimEnd() === (beforeCursor + afterCursor).trimEnd()) result.lines.pop();
     }
     return result;
   }
@@ -815,9 +827,18 @@ export class TerminalManager implements TerminalService, vscode.Disposable {
     const t = this.live(e.terminal);
     if (!t) return;
     t.starting = false;
-    const execution = newExecution(e.execution.commandLine.value, undefined);
+    const execution = t.restart && t.requested ? t.requested : newExecution(e.execution.commandLine.value, undefined);
     executionOf.set(e.execution, execution);
-    if (t.current && !t.current.ended) this.finish(t, t.current, undefined);
+    if (t.restart) {
+      t.restart.resolve(true);
+      t.restart = undefined;
+      execution.commandLine = e.execution.commandLine.value || execution.commandLine;
+      execution.startedAt = Date.now();
+      execution.region = undefined;
+      // The region of the interruption, if it is still to come, is not this command's.
+      const i = t.awaitingRegion.indexOf(execution);
+      if (i >= 0) t.awaitingRegion[i] = newExecution('', undefined);
+    } else if (t.current && !t.current.ended) this.finish(t, t.current, undefined);
     t.current = execution;
     if (this.feed === 'stream') {
       let i = t.unclaimedRegions.findIndex(r => sameCommand(execution.commandLine, r.commandLine));
@@ -849,6 +870,7 @@ export class TerminalManager implements TerminalService, vscode.Disposable {
     if (t.pendingRun) {
       const pending = t.pendingRun;
       t.pendingRun = undefined;
+      t.requested = execution;
       pending.resolve(execution);
     }
     this.changed();
@@ -858,6 +880,14 @@ export class TerminalManager implements TerminalService, vscode.Disposable {
     const t = this.byTerminal.get(e.terminal);
     const execution = executionOf.get(e.execution);
     if (!t || !execution || execution.ended) return;
+    if ((e.exitCode === 130 || e.exitCode === undefined) && execution === t.requested && Date.now() - execution.startedAt < INTERRUPT_MS) {
+      const started = await new Promise<boolean>(resolve => {
+        t.restart = { resolve };
+        setTimeout(() => resolve(false), RESTART_WAIT_MS);
+      });
+      if (started) return;
+      t.restart = undefined;
+    }
     execution.exitCode = e.exitCode;
     // Let the output catch up with the end event: the data stream can lag behind it.
     if (this.feed === 'stream') {

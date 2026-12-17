@@ -484,6 +484,38 @@ test('a terminal closed mid-command ends the wait', async () => {
   }
 });
 
+test('a shell that marks commands with OSC 133 (Powerlevel10k) reports output and exit codes', async () => {
+  const a = await agent({ session: 'term-osc133' });
+  try {
+    await a.ok('terminal_create', { name: 'osc133', shell: fixture('osc133/bash') });
+    const out = await a.ok('terminal_run', { command: 'echo one; (exit 3)', timeout_seconds: 15 });
+    assert.match(out, /exited with code 3 after \d+ ms[^\n]*\none$/);
+  } finally {
+    await closeAll(a);
+    await a.close();
+  }
+});
+
+test('text left at the prompt does not change what a command reports', async () => {
+  // VS Code clears it with Ctrl+C first, which shells report as a command of its own.
+  const a = await agent({ session: 'term-half-typed' });
+  try {
+    for (const shell of [undefined, fixture('osc133/bash')]) {
+      await a.ok('terminal_create', { name: 'half typed', shell });
+      await a.ok('terminal_run', { command: 'echo one', timeout_seconds: 15 });
+      await a.ok('terminal_send', { text: 'half typed' });
+      await sleep(300);
+      for (const word of ['two', 'three']) {
+        const out = await a.ok('terminal_run', { command: `echo ${word}`, timeout_seconds: 15 });
+        assert.match(body(out), new RegExp(`^\`echo ${word}\` exited with code 0 after \\d+ ms[^\\n]*\\n${word}$`));
+      }
+    }
+  } finally {
+    await closeAll(a);
+    await a.close();
+  }
+});
+
 test('without shell integration, commands still run and the result says what is degraded', async () => {
   const a = await agent({ session: 'term-nosi' });
   try {

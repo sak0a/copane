@@ -6,6 +6,7 @@
 // Command boundaries are "regions" of the buffer. Two ways to feed a mirror:
 // - "stream": the terminal's whole output (proposed `onDidWriteTerminalData`). Regions come from the
 //   shell-integration sequences in the stream itself (OSC 633 ; C = output starts, D ; <code> = ends).
+//   Shells that replace VS Code's integration with their own (Powerlevel10k) send the same as OSC 133.
 // - "executions": only the output of each command (`TerminalShellExecution.read()`), framed by
 //   `beginRegion` / `endRegion`. The prompt and what is typed at it are not visible in this mode.
 //
@@ -31,7 +32,7 @@ const COMPACT_CHARS = 1024 * 1024;
 /** While a backlog exists, wait this many times as long as a slice took to parse before the next (~33% duty). */
 const BACKLOG_PAUSE_FACTOR = 2;
 /** Escape sequences that change state the rest of the output depends on: shell integration and our own framing, screen and cursor-key modes. */
-const KEPT_SEQUENCES = /\x1b\](?:633|7771);[^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[\?(?:1049|1047|47|1)[hl]/g;
+const KEPT_SEQUENCES = /\x1b\](?:633|133|7771);[^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[\?(?:1049|1047|47|1)[hl]/g;
 
 export interface Region {
   readonly id: number;
@@ -96,6 +97,8 @@ export class TerminalMirror {
   private nextRegionId = 1;
   private openRegion: Region | undefined;
   private reportedCommandLine: string | undefined;
+  /** The shell marks its commands with OSC 633, so OSC 133 would only report them a second time. */
+  private vscodeMarkers = false;
   private readonly startEmitter = new Emitter<Region>();
   private readonly endEmitter = new Emitter<Region>();
   private readonly promptEmitter = new Emitter<void>();
@@ -142,7 +145,12 @@ export class TerminalMirror {
       convertEol: false,
     });
     this.xterm.parser.registerOscHandler(633, data => {
+      if (/^[ABCD]/.test(data)) this.vscodeMarkers = true;
       if (this.feed === 'stream') this.onShellIntegration(data);
+      return true;
+    });
+    this.xterm.parser.registerOscHandler(133, data => {
+      if (this.feed === 'stream' && !this.vscodeMarkers) this.onShellIntegration(data);
       return true;
     });
     this.xterm.parser.registerOscHandler(FRAME_OSC, data => {

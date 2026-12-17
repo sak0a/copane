@@ -1,0 +1,7 @@
+# Ctrl+C at the prompt is reported like Powerlevel10k does it: as a command that ended with 130.
+PS1='\[\e]133;A\a\]$ \[\e]133;B\a\]'
+at_prompt=
+interrupted=
+trap 'interrupted=130' INT
+trap '[ -n "$at_prompt" ] && { at_prompt=; printf "\e]133;C\a"; }' DEBUG
+PROMPT_COMMAND='status=${interrupted:-$?}; interrupted=; printf "\e]133;D;%s\a" "$status"; at_prompt=1'

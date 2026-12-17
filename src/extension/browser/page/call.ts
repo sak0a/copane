@@ -304,7 +304,7 @@ export function assertNotPaused(call: PageCall): void {
 export async function withPage<T>(env: PageEnv, ctx: ToolContext, tabId: string | undefined, options: WithPageOptions, fn: (call: PageCall) => Promise<T>): Promise<T> {
   const { tab, page } = await env.services.browser.acquire(ctx.session, tabId, options.access, ctx.signal);
   const state = env.states.forPage(page);
-  await Promise.race([state.ready, new Promise(resolve => setTimeout(resolve, 15_000))]);
+  await Promise.race([options.skipReady ? state.ready : state.whenReady(), new Promise(resolve => setTimeout(resolve, 15_000))]);
   const call = new PageCall(env, ctx, tab, page, state);
   for (const hook of env.hooks ?? []) hook.observeCall?.(call);
   const after: Array<() => void> = [];

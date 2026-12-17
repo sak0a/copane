@@ -1,0 +1,4 @@
+#!/bin/sh
+# bash that marks its commands only with OSC 133, as zsh does with Powerlevel10k. Named "bash" because
+# the extension expects shell integration only from shells it knows.
+exec /usr/bin/env bash --noprofile --rcfile "$(dirname "$0")/rc" -i

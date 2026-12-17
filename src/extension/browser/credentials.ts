@@ -179,7 +179,7 @@ export class CredentialPrompts implements FetchClient, vscode.Disposable {
     if (first !== undefined) {
       this.firstLoads.delete(page.tabId);
       // Not awaited: a login prompt the user has not answered holds Page.navigate too.
-      void page.send('Page.navigate', { url: first, transitionType: 'typed' }, { timeoutMs: ASK_TIMEOUT_MS + 30_000 }).then(undefined, err => {
+      void this.loadFirst(page, first).catch(err => {
         if (!page.closed) this.services.log.debug(`${page.tabId}: loading ${first} after opening the tab: ${err instanceof Error ? err.message : String(err)}`);
       });
       return;
@@ -188,6 +188,13 @@ export class CredentialPrompts implements FetchClient, vscode.Disposable {
     // A user's tab may show the answer to a form it posted, which must not be sent again.
     if (!this.inScope(page.tabId) || this.services.browser.getTab(page.tabId)?.origin !== 'agent') return;
     void this.recoverFirstChallenge(page).catch(err => this.services.log.debug(`${page.tabId}: could not check the first response: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
+  private async loadFirst(page: CdpPage, url: string): Promise<void> {
+    // Answered once the blank document is there. Navigating before that aborts it, and a tab without
+    // any document answers no CDP command until the site does: a slow site then looked like a dead tab.
+    await page.send('Page.enable', {}, { timeoutMs: 5000 }).catch(() => {});
+    await page.send('Page.navigate', { url, transitionType: 'typed' }, { timeoutMs: ASK_TIMEOUT_MS + 30_000 });
   }
 
   private async recoverFirstChallenge(page: CdpPage): Promise<void> {

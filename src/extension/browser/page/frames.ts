@@ -31,7 +31,7 @@ function clipUrl(url: string): string {
 
 export const FRAME_WORLD_NAME = '__agent_bridge__';
 
-const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe', exclude: false }] };
+const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe', exclude: false }, { type: 'service_worker', exclude: false }] };
 /** Longest a new frame waits for the bridge before it runs anyway. */
 export const FRAME_HOLD_MS = 3000;
 
@@ -202,7 +202,8 @@ export class FrameRegistry {
     if (!p?.sessionId) return;
     const session = this.page.childSession!(p.sessionId);
     if (this.disposed || p.targetInfo?.type !== 'iframe') {
-      // Only iframes are asked for; anything else that waits for us must not stay paused.
+      // Only iframes are recorded. Service workers are asked for to be let go here: a new one is held
+      // whether or not it is in the filter, and would stay `starting` for good.
       if (p.waitingForDebugger) void session.send('Runtime.runIfWaitingForDebugger', {}, { timeoutMs: 5000 }).catch(() => {});
       return;
     }

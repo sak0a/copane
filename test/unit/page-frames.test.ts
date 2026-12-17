@@ -116,9 +116,9 @@ function registry() {
 }
 
 describe('frame registry', () => {
-  it('auto-attaches to iframe targets only, and to nested ones through each frame', async () => {
+  it('auto-attaches to iframes and service workers but records only iframes, nested ones through each frame', async () => {
     const { page, children, frames, attach } = registry();
-    expect(page.sent[0]).toMatchObject({ method: 'Target.setAutoAttach', params: { autoAttach: true, flatten: true, filter: [{ type: 'iframe', exclude: false }] } });
+    expect(page.sent[0]).toMatchObject({ method: 'Target.setAutoAttach', params: { autoAttach: true, flatten: true, filter: [{ type: 'iframe', exclude: false }, { type: 'service_worker', exclude: false }] } });
     attach(page, 's1', 'F1', 'MAIN');
     attach(page, 'w1', 'W1', 'MAIN', 'worker');
     expect(frames.list().map(f => f.id)).toEqual(['F1']);

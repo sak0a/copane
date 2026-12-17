@@ -1,3 +1,4 @@
+import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { BINDING, markerSource, MARKER_ATTRIBUTE, PageMarker, WORLD, type MarkerPage } from '../../src/extension/browser/marker';
 import { candidatesFor, compareTabIds, parseState } from '../../src/extension/browser/tabState';
@@ -149,6 +150,6 @@ describe('PageMarker', () => {
     expect(source).toMatch(/mode: ["']closed["']/);
     expect(source).toContain('isTrusted');
     // It must parse as a standalone script (no imports, no TypeScript left over).
-    expect(() => new Function(source)).not.toThrow();
+    expect(() => new Script(source)).not.toThrow();
   });
 });

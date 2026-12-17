@@ -277,6 +277,14 @@ export class PageState {
     set.add(name);
   }
 
+  /** Sets the tab up again if it answered nothing the first time: its first page had not arrived yet. */
+  async whenReady(): Promise<void> {
+    const attempt = this.ready;
+    await attempt;
+    if (!this.mainFrameId && !this.page.closed && this.ready === attempt) this.ready = this.initialize(this.page);
+    await this.ready;
+  }
+
   private async initialize(page: CdpPage): Promise<void> {
     const quick = { timeoutMs: 5000 };
     const enable = async (method: string, params: Record<string, unknown> = {}) => {

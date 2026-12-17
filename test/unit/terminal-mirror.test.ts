@@ -21,6 +21,29 @@ describe('TerminalMirror (stream feed)', () => {
     expect(m.regionLines(region).lines).toEqual(['green file', 'Downloading 100%', 'line with spaces']);
   });
 
+  it('reads OSC 133 from a shell that marks its commands only with that (Powerlevel10k)', async () => {
+    const m = new TerminalMirror({ feed: 'stream', cols: 40, rows: 10 });
+    let prompts = 0;
+    m.onPromptEnd(() => prompts++);
+    await m.write('\x1b]633;P;PromptType=p10k\x07\x1b]133;A\x07> \x1b]133;B\x07ls\r\n\x1b]133;C;\x07one\r\ntwo\r\n');
+    const region = m.currentRegion!;
+    await m.write('\x1b]133;D;3\x07\x1b]133;A\x07> \x1b]133;B\x07');
+    expect(m.regionLines(region).lines).toEqual(['one', 'two']);
+    expect(region).toMatchObject({ ended: true, exitCode: 3 });
+    expect(prompts).toBe(2);
+  });
+
+  it('counts a command once when the shell sends both OSC 633 and OSC 133', async () => {
+    const m = new TerminalMirror({ feed: 'stream', cols: 40, rows: 10 });
+    let started = 0;
+    const ended: Array<number | undefined> = [];
+    m.onRegionStart(() => started++);
+    m.onRegionEnd(r => ended.push(r.exitCode));
+    await m.write(`${A}$ ls\r\n\x1b]133;C\x07${C}one\r\n\x1b]133;D;0\x07${D(0)}${A}$ `);
+    expect(m.regionLines(m.currentRegion!).lines).toEqual(['one']);
+    expect([started, ended]).toEqual([1, [0]]);
+  });
+
   it('interprets cursor movement such as multi-line progress redraws', async () => {
     const m = new TerminalMirror({ feed: 'stream', cols: 40, rows: 10 });
     await m.write(`$ build\r\n${C}`);

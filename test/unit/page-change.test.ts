@@ -1,3 +1,4 @@
+import { runInThisContext, Script } from 'node:vm';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { ChangeBaselines, OVERLAY_TEXT, STOP_WATCH, WATCH, type Baseline } from '../../src/extension/browser/page/change';
@@ -474,7 +475,7 @@ describe('DOM changes the page makes on its own', () => {
 
   it('the page script embeds these functions as they are', () => {
     // WATCH inlines their source; they must be self-contained apart from each other.
-    const scope = new Function(`const ${isRecurring.name} = ${isRecurring.toString()}; const ${recordMutation.name} = ${recordMutation.toString()}; const ${nodeVerdict.name} = ${nodeVerdict.toString()}; const ${forgetUpdate.name} = ${forgetUpdate.toString()}; return [${recordMutation.name}, ${nodeVerdict.name}, ${forgetUpdate.name}];`)();
+    const scope = runInThisContext(`(() => { const ${isRecurring.name} = ${isRecurring.toString()}; const ${recordMutation.name} = ${recordMutation.toString()}; const ${nodeVerdict.name} = ${nodeVerdict.toString()}; const ${forgetUpdate.name} = ${forgetUpdate.toString()}; return [${recordMutation.name}, ${nodeVerdict.name}, ${forgetUpdate.name}]; })()`);
     const [rec, verdict] = scope as [typeof recordMutation, typeof nodeVerdict];
     const r = [1000, 2000, 3000].reduce<NodeRecord | undefined>((x, t) => rec(x, t), undefined)!;
     expect(verdict(r, 3500, 0)).toBe('recurring');
@@ -876,9 +877,9 @@ describe('ChangeBaselines', () => {
   });
 
   it('the page scripts are valid JavaScript', () => {
-    expect(() => new Function('return (' + WATCH + ');')).not.toThrow();
-    expect(() => new Function('return (' + OVERLAY_TEXT + ');')).not.toThrow();
-    expect(() => new Function('return (' + STOP_WATCH + ');')).not.toThrow();
+    expect(() => new Script('(' + WATCH + ');')).not.toThrow();
+    expect(() => new Script('(' + OVERLAY_TEXT + ');')).not.toThrow();
+    expect(() => new Script('(' + STOP_WATCH + ');')).not.toThrow();
   });
 
   it('drops a session\'s baselines and those of closed tabs', () => {

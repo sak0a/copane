@@ -1,3 +1,4 @@
+import { runInThisContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { ConsoleLog, formatConsoleArgs, formatConsoleEntry, formatRemoteObject, levelAtLeast, shortLocation } from '../../src/extension/browser/page/consoleLog';
 import { filterNetwork, formatBody, formatNetworkEntry, mergeHeaders, NetworkLog, notableHeaders, pageOrigin, urlMatcher } from '../../src/extension/browser/page/networkLog';
@@ -190,7 +191,7 @@ describe('network', () => {
 });
 
 describe('evaluate results (SERIALIZE)', () => {
-  const serialize = (value: unknown, maxChars = 20_000): string => (new Function(`return (${SERIALIZE});`)() as (this: unknown, max: number) => string).call(value, maxChars);
+  const serialize = (value: unknown, maxChars = 20_000): string => (runInThisContext(`(${SERIALIZE})`) as (this: unknown, max: number) => string).call(value, maxChars);
 
   it('indents small values and makes large ones compact', () => {
     expect(serialize({ a: 1, list: [1, 2] })).toBe('{\n  "a": 1,\n  "list": [\n    1,\n    2\n  ]\n}');
